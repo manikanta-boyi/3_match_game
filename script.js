@@ -186,13 +186,14 @@ function processSwap(r1, c1, r2, c2) {
     }
 }
 
-// --- Particle Animation Function ---
+// --- Particle Animation Function (FINAL: Includes Reflow Fix) ---
 function createParticleEffect(tileElement, color) {
     const rect = tileElement.getBoundingClientRect();
     const boardRect = boardElement.getBoundingClientRect();
 
-    const tileCenterX = rect.left + rect.width / 2;
-    const tileCenterY = rect.top + rect.height / 2;
+    // Calculate center of the tile relative to the board's top-left corner
+    const startX = rect.left + (rect.width / 2) - boardRect.left;
+    const startY = rect.top + (rect.height / 2) - boardRect.top;
 
     const numParticles = 10; 
     for (let i = 0; i < numParticles; i++) {
@@ -203,23 +204,26 @@ function createParticleEffect(tileElement, color) {
         particle.style.width = `${size}px`;
         particle.style.height = `${size}px`;
 
-        particle.style.left = `${tileCenterX - boardRect.left - size / 2}px`;
-        particle.style.top = `${tileCenterY - boardRect.top - size / 2}px`;
+        // Set starting position based on tile center
+        particle.style.left = `${startX - size / 2}px`;
+        particle.style.top = `${startY - size / 2}px`;
         
-        // Set the particle color using the CSS variable
+        // SET PARTICLE COLOR VARIABLE
         particle.style.setProperty('--particle-color', color); 
 
-        // Random direction and distance for scattering and falling
-        // This logic is designed to scatter particles mostly downwards
-        const angle = Math.random() * Math.PI * 0.8 + Math.PI * 0.1; 
-        const distanceX = Math.random() * 60 + 20; 
-        const distanceY = Math.random() * 80 + 50; 
-        
-        // Set X based on angle (randomly left or right), Y is always downwards
-        particle.style.setProperty('--x', `${Math.cos(angle) * distanceX * (Math.random() > 0.5 ? 1 : -1)}px`); 
+        // CALCULATE SCATTERING VARIABLES
+        const distanceX = Math.random() * 60 + 20;
+        const distanceY = Math.random() * 80 + 50;
+        particle.style.setProperty('--x', `${distanceX * (Math.random() > 0.5 ? 1 : -1)}px`); 
         particle.style.setProperty('--y', `${distanceY}px`); 
 
         boardElement.appendChild(particle);
+
+        // --- CRITICAL REFLOW FIX ---
+        // Forces the browser to calculate the particle's initial size/position/style 
+        // before the CSS animation takes over.
+        particle.offsetHeight; 
+        // ---------------------------
 
         particle.addEventListener('animationend', () => {
             particle.remove();
@@ -233,7 +237,7 @@ function createParticleEffect(tileElement, color) {
 async function gameLoop() {
     let matchesFound;
     do {
-        // The core game loop logic is now entirely handled by findAndClearAllMatches
+        // Gravity and refill are awaited inside findAndClearAllMatches
         matchesFound = await findAndClearAllMatches();
         
     } while (matchesFound);
@@ -310,6 +314,7 @@ function findMatches(r, c) {
     return uniqueMatches;
 }
 
+// --- Modified findAndClearAllMatches (CRITICAL: Added 100ms delay) ---
 async function findAndClearAllMatches() {
     let tilesToClear = new Set();
     
@@ -350,13 +355,19 @@ async function findAndClearAllMatches() {
     
     updateScore(tilesToClear.size * scoreIncrement);
 
-    // Clear the logical board immediately after triggering particles
+    // --- CRITICAL TIMING DELAY ---
+    // Wait 100ms to allow the particle animation to fully start and be rendered 
+    // before the tile data is logically cleared and gravity begins.
+    await new Promise(resolve => setTimeout(resolve, 400)); 
+    // -----------------------------
+
+    // Clear the logical board after the delay
     tilesToClear.forEach(key => {
         const [r, c] = key.split('-').map(Number);
         gameBoard[r][c] = -1;
     });
     
-    // Wait for gravity and refill to complete before returning and checking for chain reactions
+    // Wait for gravity and refill to complete
     await applyGravity();
     await refillBoard();
     
@@ -400,7 +411,6 @@ async function applyGravity() {
             }
         }
     }
-    // Wait slightly longer than animation for gravity
     await new Promise(resolve => setTimeout(resolve, 300)); 
 }
 
@@ -439,7 +449,6 @@ async function refillBoard() {
             }
         }
     }
-    // Reduced overall delay for snappier feel
     await new Promise(resolve => setTimeout(resolve, 300)); 
 }
 

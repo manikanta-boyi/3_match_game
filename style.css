@@ -1,3 +1,11 @@
+/* --- CSS Variables for Sizing (Define here for consistency) --- */
+:root {
+    --tile-size: 50px; /* Increased slightly for better visibility/fit */
+    --board-gap: 4px;  /* Reduced gap slightly */
+    /* Calculation for 8x8 grid: (8 * tile-size) + (7 * gap) + (2 * inner-padding) */
+    --board-content-size: calc(8 * var(--tile-size) + 7 * var(--board-gap) + 16px);
+}
+
 /* --- Global & Body Styling --- */
 body {
     font-family: 'Georgia', serif;
@@ -10,6 +18,7 @@ body {
     min-height: 100vh;
     margin: 0;
     
+    /* Scenic Background */
     background-image: url('images/game_background.jpg'); 
     background-size: cover;
     background-repeat: no-repeat;
@@ -39,28 +48,30 @@ header h1 {
 
 /* --- Game Wrapper / Outer Board Frame --- */
 #game-wrapper {
-    max-width: 440px;
-    width: 100%;
+    /* Use calculated content size + outer border + padding */
+    width: calc(var(--board-content-size) + 20px); 
+    max-width: calc(var(--board-content-size) + 20px);
     margin: 20px auto;
     
     background-color: rgba(43, 17, 64, 0.7); 
     border: 10px solid #f8e13f; 
     border-radius: 20px; 
     box-shadow: 0 0 30px rgba(255, 215, 0, 0.9), 0 0 60px rgba(0, 0, 0, 0.9);
-    position: relative;
+    position: relative; 
     padding: 10px;
-    overflow: hidden; 
+    overflow: visible; /* CRITICAL for particle visibility */
+    z-index: 10; 
 }
 
 /* --- Match-3 Board Styling (Inner Grid) --- */
 .match-board {
     display: grid;
-    grid-template-columns: repeat(8, 1fr);
-    grid-template-rows: repeat(8, 1fr); 
-    gap: 6px; 
+    /* Use fixed sizes for column/row templates */
+    grid-template-columns: repeat(8, var(--tile-size));
+    grid-template-rows: repeat(8, var(--tile-size)); 
+    gap: var(--board-gap); /* Use variable gap */
     
     background-color: rgba(0, 0, 0, 0.5); 
-    background-image: none; 
     padding: 8px;
     border-radius: 12px; 
     position: relative; 
@@ -68,8 +79,8 @@ header h1 {
 
 /* --- Tile/Gem Slot Styling --- */
 .tile {
-    width: 48px; 
-    height: 48px;
+    width: var(--tile-size); /* Use fixed size */
+    height: var(--tile-size); /* Use fixed size */
     cursor: pointer;
     border-radius: 10px; 
     
@@ -103,30 +114,30 @@ header h1 {
     border: none;
 }
 
-/* --- New: Particle Effect Styles with Glossy and Falling Animation --- */
+/* --- Particle Effect Styles with Glossy and Falling Animation (Ensure opacity starts at 1) --- */
 .particle {
     position: absolute;
-    border-radius: 50%; /* Make them round */
-    opacity: 0;
-    pointer-events: none; /* Ensure they don't interfere with clicks */
-    z-index: 100; /* Ensure particles are on top */
+    border-radius: 50%; 
+    /* Initial opacity is handled by the animation now */
+    pointer-events: none; 
+    z-index: 100; /* Ensures particles are on top */
 
-    /* Glossy effect: radial gradient for highlight */
+    /* Glossy effect */
     background: radial-gradient(circle at 25% 25%, rgba(255, 255, 255, 0.7) 0%, transparent 50%), var(--particle-color); 
-    box-shadow: 0 0 3px rgba(0,0,0,0.5); /* Subtle shadow for depth */
+    box-shadow: 0 0 3px rgba(0,0,0,0.5); 
 
-    /* Animation now uses a custom duration and timing function */
-    animation: fallAndFade 0.7s cubic-bezier(0.4, 0.0, 0.6, 1.0) forwards; /* Faster, falling effect */
+    /* Animation uses custom variables set by JS for scatter distance */
+    animation: fallAndFade 0.7s cubic-bezier(0.4, 0.0, 0.6, 1.0) forwards; 
 }
 
 @keyframes fallAndFade {
     0% {
         transform: scale(1) translate(0, 0);
-        opacity: 1;
+        opacity: 1; /* CRITICAL: Start visible */
     }
     100% {
-        /* Particles fall downwards (positive Y), and scatter (X) */
-        transform: scale(0.2) translate(var(--x, 0), var(--y, 100px)); /* Fall more, shrink */
+        /* Scatter horizontally (--x) and fall significantly (--y), then shrink */
+        transform: scale(0.2) translate(var(--x, 0), var(--y, 100px)); 
         opacity: 0;
     }
 }
