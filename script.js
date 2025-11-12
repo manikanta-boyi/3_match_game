@@ -521,21 +521,20 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
             }
         }
     } 
-    // 2. Color Bomb (7) + Line Blast (4/5) or Bomb (6) (THE NEW CHAIN REACTION LOGIC)
+    // 2. Color Bomb (7) + Line Blast (4/5) or Bomb (6) (THE MODIFIED LOGIC)
     else if (swappedType1 === POWERUP_COLOR_BOMB || swappedType2 === POWERUP_COLOR_BOMB) {
         
-        // Determine the non-color bomb power-up (this is the type all gems convert to)
+        // Determine the non-color bomb power-up type
         const powerupType = swappedType1 === POWERUP_COLOR_BOMB ? swappedType2 : swappedType1;
         
         // --- Find the MOST FREQUENT regular gem color on the board ---
         let colorCounts = {};
         let maxCount = 0;
-        let targetGemType = -1; // -1 means no target found
+        let targetGemType = -1; 
 
         for (let r = 0; r < BOARD_SIZE; r++) {
             for (let c = 0; c < BOARD_SIZE; c++) {
                 const type = gameBoard[r][c];
-                // Only count regular gems (0, 1, 2, 3)
                 if (type >= 0 && type < TILE_TYPES_COUNT) {
                     colorCounts[type] = (colorCounts[type] || 0) + 1;
                     if (colorCounts[type] > maxCount) {
@@ -546,7 +545,6 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
             }
         }
         
-        // If no regular gems found, just clear the two power-ups and exit
         if (targetGemType === -1) {
             await clearTilesVisuals(new Set([`${r1}-${c1}`, `${r2}-${c2}`]), r1, c1, 2 * scoreIncrement * 2); 
             isProcessing = false;
@@ -556,30 +554,41 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
         // --- Conversion Phase (1/4th of the board) ---
         let convertedCount = 0;
         const TOTAL_TILES = BOARD_SIZE * BOARD_SIZE;
-        // 1/4th of 8x8 (64 tiles) = 16 tiles
         const CONVERSION_LIMIT = Math.floor(TOTAL_TILES / 4); 
+        
+        // --- Determine the conversion type ---
+        let conversionType = powerupType; // Default to the swapped power-up (e.g., Bomb)
 
+        // Check if the swapped power-up is a Line Blast (Row or Column)
+        const isLineBlastCombo = (powerupType === POWERUP_ROW || powerupType === POWERUP_COL);
+        
+        // Iterate and convert
         for (let r = 0; r < BOARD_SIZE; r++) {
             for (let c = 0; c < BOARD_SIZE; c++) {
                 
-                // Check if the gem matches the most frequent color AND we haven't hit the limit
                 if (gameBoard[r][c] === targetGemType && convertedCount < CONVERSION_LIMIT) {
-                    gameBoard[r][c] = powerupType; // Convert the gem
+                    
+                    if (isLineBlastCombo) {
+                        // MODIFICATION: Randomly assign Row or Column Blast (50/50 mix)
+                        conversionType = Math.random() < 0.5 ? POWERUP_ROW : POWERUP_COL;
+                    } 
+                    // If it was a Bomb combo, conversionType remains POWERUP_BOMB
+                    
+                    gameBoard[r][c] = conversionType; 
                     convertedCount++;
                 }
             }
         }
         
         // 3. Clear the two original power-up tiles
-        // Set the positions to -1 immediately
         gameBoard[r1][c1] = -1;
         gameBoard[r2][c2] = -1;
         
-        // Visually clear the two original power-ups and score the initial blast
+        // Visually clear the two original power-ups
         await clearTilesVisuals(new Set([`${r1}-${c1}`, `${r2}-${c2}`]), r1, c1, 2 * scoreIncrement * 2); 
         
         // --- RENDER & SETTLE the converted power-ups ---
-        renderBoard(); // Show the converted power-ups before they fall
+        renderBoard(); 
         await applyGravity();
         await refillBoard();
         
@@ -590,16 +599,16 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
                 const currentType = getTileType(r, c);
 
                 if (currentType === POWERUP_ROW || currentType === POWERUP_COL) {
-                    // ActivateLineBlast will recurse with gameLoop check
+                    // activateLineBlast will handle its own clearing/gravity/refill/gameLoop check
                     await activateLineBlast(r, c); 
                 } else if (currentType === POWERUP_BOMB) {
-                    // ActivateBomb will recurse with gameLoop check
+                    // activateBomb will handle its own clearing/gravity/refill/gameLoop check
                     await activateBomb(r, c);
                 }
             }
         }
         
-        // 7. Final check and unlock
+        // Final check and unlock after the massive chain reaction
         await gameLoop();
         isProcessing = false;
         return;
