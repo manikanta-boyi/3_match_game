@@ -30,6 +30,7 @@ const COMBO_BONUS = 5; // Extra points per tile for combos (after the first matc
 
 let gameBoard = [];
 let score = 0;
+// CHANGED: selectedTile now stores r, c, and timestamp
 let selectedTile = null; 
 let isProcessing = false; 
 let comboCount = 0; // Tracks consecutive matches from gravity/refill
@@ -153,7 +154,7 @@ function processSwap(r1, c1, r2, c2) {
     return (matches1.length > 0 || matches2.length > 0);
 }
 
-// --- handleTileClick (Main Interaction and Combo/Powerup Swap) ---
+// --- handleTileClick (Updated for Swap Waiting and Double-Click Activation) ---
 function handleTileClick(r, c) {
     if (isProcessing) return;
 
@@ -162,52 +163,79 @@ function handleTileClick(r, c) {
     
     const type = gameBoard[r][c];
 
-    // Single-click activation for Line Blasts/Bomb
-    if ((type === POWERUP_ROW || type === POWERUP_COL || type === POWERUP_BOMB) && (selectedTile === null || (selectedTile.r === r && selectedTile.c === c))) {
-        selectedTile = null;
-        if (type === POWERUP_ROW || type === POWERUP_COL) return activateLineBlast(r, c);
-        if (type === POWERUP_BOMB) return activateBomb(r, c);
-    }
-
-
+    // Case 1: NO TILE IS SELECTED (First Click)
     if (selectedTile === null) {
-        selectedTile = {r, c};
+        selectedTile = {r, c, timestamp: Date.now()};
         currentTileElement.classList.add('selected'); 
         return;
     }
 
-    const {r: r1, c: c1} = selectedTile;
+    const {r: r1, c: c1, timestamp: t1} = selectedTile;
     const r2 = r;
     const c2 = c;
     
-    // Remove selection from the first tile
+    // Remove selection from the first tile (always remove before processing)
     const firstTileElement = document.querySelector(`[data-row="${r1}"][data-col="${c1}"]`);
     if (firstTileElement) { 
         firstTileElement.classList.remove('selected');
     }
-    selectedTile = null;
+    
+    // Case 2: CLICKING THE SAME TILE TWICE (Double Click)
+    if (r1 === r2 && c1 === c2) {
+        selectedTile = null; // Clear selection
+        const doubleClickTime = Date.now();
+        
+        // Check if the click happened quickly (e.g., within 400ms)
+        if (doubleClickTime - t1 < 400) { 
+            // Activate Line Blast or Bomb immediately on double click
+            if (type === POWERUP_ROW || type === POWERUP_COL) return activateLineBlast(r, c);
+            if (type === POWERUP_BOMB) return activateBomb(r, c);
+            // Color bomb still waits for swap
+        }
+        
+        // If it was too slow or was a color bomb, just re-select it
+        selectedTile = {r, c, timestamp: Date.now()};
+        currentTileElement.classList.add('selected');
+        return;
+    }
 
-    if (r1 === r2 && c1 === c2) return;
-
+    // Case 3: ADJACENT TILE CLICKED (Attempted Swap)
     if (!areAdjacent(r1, c1, r2, c2)) {
-        selectedTile = {r, c};
+        // Not adjacent, so just select the new tile
+        selectedTile = {r, c, timestamp: Date.now()};
         currentTileElement.classList.add('selected'); 
         return;
     }
 
+    // --- SWAP LOGIC BEGINS HERE ---
     isProcessing = true;
+    selectedTile = null; // Clear selection after successful adjacent click
     
     const type1 = gameBoard[r1][c1];
     const type2 = gameBoard[r2][c2];
     
-    // --- Power-up Swaps & Combinations ---
+    // --- Special Power-up Swaps & Combinations ---
     if (type1 >= TILE_TYPES_COUNT || type2 >= TILE_TYPES_COUNT) {
-        // Power-up + Power-up combinations
-        if (type1 >= TILE_TYPES_COUNT && type2 >= TILE_TYPES_COUNT) {
-            return activatePowerupCombo(r1, c1, r2, c2, type1, type2);
-        }
         
-        // Color Bomb + Gem Swap (index 7)
+        // Scenario 3.1: Power-up + Power-up COMBINATION
+        if (type1 >= TILE_TYPES_COUNT && type2 >= TILE_TYPES_COUNT) {
+            // Perform the swap visually first
+            swapTiles(r1, c1, r2, c2, false); 
+            const element1 = document.querySelector(`[data-row="${r1}"][data-col="${c1}"]`);
+            const element2 = document.querySelector(`[data-row="${r2}"][data-col="${c2}"]`);
+            if (element1 && element2) {
+                animateSwap(element1, element2, r1, c1, r2, c2);
+            }
+            
+            // Wait for the animation to complete before activating the effect
+            setTimeout(() => {
+                activatePowerupCombo(r1, c1, r2, c2, type1, type2);
+            }, 150);
+            
+            return; 
+        }
+
+        // Scenario 3.2: Color Bomb + Gem Swap 
         if (type1 === POWERUP_COLOR_BOMB) {
             return activateColorBomb(r1, c1, type2);
         }
@@ -215,7 +243,7 @@ function handleTileClick(r, c) {
             return activateColorBomb(r2, c2, type1);
         }
 
-        // Line Blast/Bomb + Gem Swap (single activation after swap)
+        // Scenario 3.3: Line Blast/Bomb + Gem Swap 
         if (type1 >= POWERUP_ROW && type1 <= POWERUP_BOMB) {
             return activateSinglePowerupSwap(r1, c1, r2, c2); 
         }
@@ -236,6 +264,7 @@ function handleTileClick(r, c) {
         }
         setTimeout(gameLoop, 150); 
     } else {
+        // Swap did not make a match, swap back
         swapTiles(r1, c1, r2, c2, true); 
         isProcessing = false;
     }
@@ -358,6 +387,10 @@ async function activateLineBlast(r, c) {
         for (let row = 0; row < BOARD_SIZE; row++) tilesToClear.add(`${row}-${c}`);
     }
     
+    // Reset combo count for a player-initiated single power-up activation
+    comboCount = 0; 
+    
+    // Use scoreIncrement as base score for a single blast
     await clearTilesVisuals(tilesToClear, r, c, tilesToClear.size * scoreIncrement);
 
     await applyGravity();
@@ -381,6 +414,9 @@ async function activateBomb(r, c) {
         }
     }
     
+    // Reset combo count for a player-initiated single power-up activation
+    comboCount = 0;
+    
     await clearTilesVisuals(tilesToClear, r, c, tilesToClear.size * scoreIncrement);
     
     await applyGravity();
@@ -399,13 +435,19 @@ async function activateSinglePowerupSwap(powerupR, powerupC, targetR, targetC) {
     swapTiles(powerupR, powerupC, targetR, targetC, false);
     renderBoard(); 
     
-    if (type === POWERUP_ROW || type === POWERUP_COL) {
-        await activateLineBlast(targetR, targetC);
-    } else if (type === POWERUP_BOMB) {
-        await activateBomb(targetR, targetC);
-    }
+    // The power-up is now at (targetR, targetC)
+    const activeR = targetR;
+    const activeC = targetC;
 
-    // gameLoop and isProcessing handled inside powerup functions
+    // Reset combo count for a player-initiated single power-up activation
+    comboCount = 0;
+    
+    if (type === POWERUP_ROW || type === POWERUP_COL) {
+        await activateLineBlast(activeR, activeC);
+    } else if (type === POWERUP_BOMB) {
+        await activateBomb(activeR, activeC);
+    }
+    // Note: gameLoop and isProcessing handled inside powerup functions
 }
 
 
@@ -433,6 +475,9 @@ async function activateColorBomb(bombR, bombC, targetType) {
     // The Color Bomb tile itself gets cleared
     tilesToClear.add(`${bombR}-${bombC}`);
     
+    // Reset combo count for a player-initiated single power-up activation
+    comboCount = 0;
+    
     await clearTilesVisuals(tilesToClear, bombR, bombC, tilesToClear.size * scoreIncrement);
 
     await applyGravity();
@@ -448,17 +493,24 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
     let tilesToClear = new Set();
     let centerR = r1; // Use r1/c1 as the center for text
 
+    // The swap already occurred, so the power-ups are now at the opposite locations
+    const swappedType1 = gameBoard[r1][c1]; 
+    const swappedType2 = gameBoard[r2][c2]; 
+
+    // Reset combo count for a player-initiated power-up combination
+    comboCount = 0;
+
     // 1. Color Bomb (7) + Color Bomb (7) = Clear All
-    if (type1 === POWERUP_COLOR_BOMB && type2 === POWERUP_COLOR_BOMB) {
+    if (swappedType1 === POWERUP_COLOR_BOMB && swappedType2 === POWERUP_COLOR_BOMB) {
         for (let r = 0; r < BOARD_SIZE; r++) {
             for (let c = 0; c < BOARD_SIZE; c++) {
                 tilesToClear.add(`${r}-${c}`);
             }
         }
     } 
-    // 2. Color Bomb (7) + Line Blast (4/5) or Bomb (6) = Clear all of a random color + create the second powerup type
-    else if (type1 === POWERUP_COLOR_BOMB || type2 === POWERUP_COLOR_BOMB) {
-        const powerupType = type1 === POWERUP_COLOR_BOMB ? type2 : type1; // The other power-up
+    // 2. Color Bomb (7) + Line Blast (4/5) or Bomb (6) 
+    else if (swappedType1 === POWERUP_COLOR_BOMB || swappedType2 === POWERUP_COLOR_BOMB) {
+        const powerupType = swappedType1 === POWERUP_COLOR_BOMB ? swappedType2 : swappedType1; // The other power-up
         const targetGemType = Math.floor(Math.random() * TILE_TYPES_COUNT); 
         
         for (let r = 0; r < BOARD_SIZE; r++) {
@@ -470,29 +522,42 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
                 }
             }
         }
-        // Run game loop again to activate the created power-ups
-        await new Promise(resolve => setTimeout(resolve, 400));
-        await findAndClearAllMatches();
+        // Clear the initial two power-up tiles
+        tilesToClear.add(`${r1}-${c1}`);
+        tilesToClear.add(`${r2}-${c2}`);
+
+        // Visual clear of the collected gems, but keep transformed power-ups on the board temporarily
+        await clearTilesVisuals(tilesToClear, r1, c1, tilesToClear.size * scoreIncrement * 2);
+        
+        // Apply gravity before the chain reaction starts
+        await applyGravity();
+        await refillBoard();
+        
+        // Start the game loop which will now match/activate the newly created power-ups
+        await gameLoop();
+        isProcessing = false;
+        return;
     }
     // 3. Line Blast (4/5) + Line Blast (4/5) = Cross Blast (2 rows and 2 columns)
-    else if ((type1 === POWERUP_ROW || type1 === POWERUP_COL) && (type2 === POWERUP_ROW || type2 === POWERUP_COL)) {
+    else if ((swappedType1 === POWERUP_ROW || swappedType1 === POWERUP_COL) && (swappedType2 === POWERUP_ROW || swappedType2 === POWERUP_COL)) {
         for (let col = 0; col < BOARD_SIZE; col++) {
-            tilesToClear.add(`${r1}-${col}`);
-            tilesToClear.add(`${r2}-${col}`);
+            tilesToClear.add(`${r1}-${col}`); // Row 1
+            tilesToClear.add(`${r2}-${col}`); // Row 2
         }
         for (let row = 0; row < BOARD_SIZE; row++) {
-            tilesToClear.add(`${row}-${c1}`);
-            tilesToClear.add(`${row}-${c2}`);
+            tilesToClear.add(`${row}-${c1}`); // Col 1
+            tilesToClear.add(`${row}-${c2}`); // Col 2
         }
     }
     // 4. Line Blast (4/5) + Bomb (6) = Giant Cross Blast (3 rows and 3 columns)
-    else if ((type1 >= POWERUP_ROW && type1 <= POWERUP_BOMB) && (type2 >= POWERUP_ROW && type2 <= POWERUP_BOMB)) {
-        // Determine the location of the combination
+    else if ((swappedType1 >= POWERUP_ROW && swappedType1 <= POWERUP_BOMB) && (swappedType2 >= POWERUP_ROW && swappedType2 <= POWERUP_BOMB)) {
+        // Clear 3 Rows centered on r1/r2
         for (let r = centerR - 1; r <= centerR + 1; r++) {
             for (let c = 0; c < BOARD_SIZE; c++) {
                 if (r >= 0 && r < BOARD_SIZE) tilesToClear.add(`${r}-${c}`);
             }
         }
+        // Clear 3 Columns centered on c1/c2
         for (let c = c1 - 1; c <= c1 + 1; c++) {
             for (let r = 0; r < BOARD_SIZE; r++) {
                 if (c >= 0 && c < BOARD_SIZE) tilesToClear.add(`${r}-${c}`);
@@ -500,7 +565,7 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
         }
     }
     // 5. Bomb (6) + Bomb (6) = Super Bomb (5x5 area)
-    else if (type1 === POWERUP_BOMB && type2 === POWERUP_BOMB) {
+    else if (swappedType1 === POWERUP_BOMB && swappedType2 === POWERUP_BOMB) {
         for (let row = r1 - 2; row <= r1 + 2; row++) {
             for (let col = c1 - 2; col <= c1 + 2; col++) {
                 if (row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE) {
@@ -511,11 +576,11 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
     }
 
 
-    // Clear the two power-up tiles themselves
+    // Ensure the two power-up tiles themselves are cleared (for combinations 1, 3, 4, 5)
     tilesToClear.add(`${r1}-${c1}`);
     tilesToClear.add(`${r2}-${c2}`);
     
-    await clearTilesVisuals(tilesToClear, r1, c1, tilesToClear.size * scoreIncrement * 2); // Double base score for combos
+    await clearTilesVisuals(tilesToClear, r1, c1, tilesToClear.size * scoreIncrement * 2); 
 
     await applyGravity();
     await refillBoard();
@@ -529,7 +594,6 @@ async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
 
 async function gameLoop() {
     let matchesFound;
-    comboCount = 0; // Reset combo counter when a player makes a move
     
     do {
         matchesFound = await findAndClearAllMatches();
@@ -650,7 +714,10 @@ async function findAndClearAllMatches() {
         }
     }
     
-    if (tilesToClear.size === 0) return false;
+    if (tilesToClear.size === 0) {
+        comboCount = 0; // End combo chain if no matches found
+        return false;
+    }
 
     // COMBO CALCULATION
     let bonusPoints = comboCount * COMBO_BONUS * tilesToClear.size;
