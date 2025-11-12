@@ -9,26 +9,30 @@ const TILE_IMAGE_PATHS = [
 
 // New special tile indices (must be unique and non-negative)
 const TILE_TYPES_COUNT = TILE_IMAGE_PATHS.length; // 4
-const POWERUP_ROW = TILE_TYPES_COUNT;             // 4: Clears Row
-const POWERUP_COL = TILE_TYPES_COUNT + 1;         // 5: Clears Column
-const POWERUP_COLOR_BOMB = TILE_TYPES_COUNT + 2;  // 6: Clears All of a Color
+const POWERUP_ROW = TILE_TYPES_COUNT;            // 4: Clears Row
+const POWERUP_COL = TILE_TYPES_COUNT + 1;        // 5: Clears Column
+const POWERUP_BOMB = TILE_TYPES_COUNT + 2;       // 6: Clears 3x3 Area
+const POWERUP_COLOR_BOMB = TILE_TYPES_COUNT + 3; // 7: Clears All of a Color
 
 // New array to hold all image paths (including power-ups)
 const ALL_IMAGE_PATHS = [
     ...TILE_IMAGE_PATHS,
     'images/powerup_row.png',    // 4
     'images/powerup_col.png',    // 5
-    'images/powerup_bomb.png'    // 6
+    'images/powerup_bomb.png',   // 6
+    'images/powerup_colorbomb.png' // 7
 ];
 
 const boardElement = document.getElementById('board');
 const scoreDisplay = document.getElementById('score-display');
 const scoreIncrement = 10;
+const COMBO_BONUS = 5; // Extra points per tile for combos (after the first match)
 
 let gameBoard = [];
 let score = 0;
 let selectedTile = null; 
 let isProcessing = false; 
+let comboCount = 0; // Tracks consecutive matches from gravity/refill
 
 // --- Helper Functions ---
 
@@ -44,6 +48,16 @@ function updateScore(points) {
     scoreDisplay.textContent = `Score: ${score}`;
 }
 
+function getTileColor(typeIndex) {
+    const colorMap = {
+        0: '#FF4136', // red
+        1: '#0074D9', // blue
+        2: '#2ECC40', // green
+        3: '#B10DC9'  // purple
+    };
+    return colorMap[typeIndex] || '#ccc';
+}
+
 // --- Rendering and Initialization ---
 
 function renderBoard() {
@@ -57,7 +71,6 @@ function renderBoard() {
                 tile.classList.add('empty');
             } else {
                 tile.classList.add('tile');
-                // Use ALL_IMAGE_PATHS for both regular and power-up tiles
                 if (ALL_IMAGE_PATHS[typeIndex]) {
                     tile.style.backgroundImage = `url('${ALL_IMAGE_PATHS[typeIndex]}')`;
                 }
@@ -84,7 +97,6 @@ function initializeBoard() {
         for (let c = 0; c < BOARD_SIZE; c++) {
             let type;
             do {
-                // Only generate regular tiles for initialization
                 type = Math.floor(Math.random() * TILE_TYPES_COUNT); 
             } while (checkInitialMatch(r, c, type)); 
             gameBoard[r][c] = type;
@@ -96,7 +108,6 @@ function initializeBoard() {
 function checkInitialMatch(r, c, type) {
     if (c >= 2 && getTileType(r, c - 1) === type && getTileType(r, c - 2) === type) return true;
     if (r >= 2 && getTileType(r - 1, c) === type && getTileType(r - 2, c) === type) return true;
-    
     return false;
 }
 
@@ -104,83 +115,6 @@ function checkInitialMatch(r, c, type) {
 
 function areAdjacent(r1, c1, r2, c2) {
     return (Math.abs(r1 - r2) + Math.abs(c1 - c2) === 1);
-}
-
-// --- Modified handleTileClick (Power-up Activation Logic) ---
-function handleTileClick(r, c) {
-    if (isProcessing) return;
-
-    const currentTileElement = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
-    if (currentTileElement.classList.contains('empty')) return;
-
-    if (selectedTile === null) {
-        selectedTile = {r, c};
-        currentTileElement.classList.add('selected'); 
-        return;
-    }
-
-    const {r: r1, c: c1} = selectedTile;
-    const r2 = r;
-    const c2 = c;
-    
-    // Remove selection from the first tile
-    const firstTileElement = document.querySelector(`[data-row="${r1}"][data-col="${c1}"]`);
-    if (firstTileElement) { 
-        firstTileElement.classList.remove('selected');
-    }
-
-    // Single-click activation for Line Blasts (Row/Col)
-    const type1 = gameBoard[r1][c1];
-    const type2 = gameBoard[r2][c2];
-
-    if ((type1 === POWERUP_ROW || type1 === POWERUP_COL) && (r1 === r2 && c1 === c2)) {
-        selectedTile = null;
-        return activateLineBlast(r1, c1);
-    }
-    
-    if (r1 === r2 && c1 === c2) {
-        selectedTile = null;
-        return;
-    }
-
-    if (!areAdjacent(r1, c1, r2, c2)) {
-        selectedTile = {r, c};
-        currentTileElement.classList.add('selected'); 
-        return;
-    }
-
-    selectedTile = null;
-    isProcessing = true;
-    
-    // --- Special Power-up Swaps ---
-    if (type1 === POWERUP_COLOR_BOMB) {
-        return activateColorBomb(r1, c1, type2); // Bomb swaps with other tile
-    }
-    if (type2 === POWERUP_COLOR_BOMB) {
-        return activateColorBomb(r2, c2, type1); // Other tile swaps with bomb
-    }
-    if (type1 === POWERUP_ROW || type1 === POWERUP_COL) {
-        return activateLineBlastSwap(r1, c1, r2, c2); // Line blast swaps with another tile
-    }
-    if (type2 === POWERUP_ROW || type2 === POWERUP_COL) {
-        return activateLineBlastSwap(r2, c2, r1, c1); // Other tile swaps with line blast
-    }
-    
-    // --- Normal Swap Logic ---
-    swapTiles(r1, c1, r2, c2, false); 
-    
-    if (processSwap(r1, c1, r2, c2)) {
-        const element1 = document.querySelector(`[data-row="${r1}"][data-col="${c1}"]`);
-        const element2 = document.querySelector(`[data-row="${r2}"][data-col="${c2}"]`);
-        
-        if (element1 && element2) {
-            animateSwap(element1, element2, r1, c1, r2, c2);
-        }
-        setTimeout(gameLoop, 150); 
-    } else {
-        swapTiles(r1, c1, r2, c2, true); 
-        isProcessing = false;
-    }
 }
 
 function animateSwap(el1, el2, r1, c1, r2, c2) {
@@ -216,14 +150,99 @@ function processSwap(r1, c1, r2, c2) {
     let matches1 = findMatches(r1, c1);
     let matches2 = findMatches(r2, c2);
     
-    if (matches1.length > 0 || matches2.length > 0) {
-        return true;
+    return (matches1.length > 0 || matches2.length > 0);
+}
+
+// --- handleTileClick (Main Interaction and Combo/Powerup Swap) ---
+function handleTileClick(r, c) {
+    if (isProcessing) return;
+
+    const currentTileElement = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+    if (currentTileElement.classList.contains('empty')) return;
+    
+    const type = gameBoard[r][c];
+
+    // Single-click activation for Line Blasts/Bomb
+    if ((type === POWERUP_ROW || type === POWERUP_COL || type === POWERUP_BOMB) && (selectedTile === null || (selectedTile.r === r && selectedTile.c === c))) {
+        selectedTile = null;
+        if (type === POWERUP_ROW || type === POWERUP_COL) return activateLineBlast(r, c);
+        if (type === POWERUP_BOMB) return activateBomb(r, c);
+    }
+
+
+    if (selectedTile === null) {
+        selectedTile = {r, c};
+        currentTileElement.classList.add('selected'); 
+        return;
+    }
+
+    const {r: r1, c: c1} = selectedTile;
+    const r2 = r;
+    const c2 = c;
+    
+    // Remove selection from the first tile
+    const firstTileElement = document.querySelector(`[data-row="${r1}"][data-col="${c1}"]`);
+    if (firstTileElement) { 
+        firstTileElement.classList.remove('selected');
+    }
+    selectedTile = null;
+
+    if (r1 === r2 && c1 === c2) return;
+
+    if (!areAdjacent(r1, c1, r2, c2)) {
+        selectedTile = {r, c};
+        currentTileElement.classList.add('selected'); 
+        return;
+    }
+
+    isProcessing = true;
+    
+    const type1 = gameBoard[r1][c1];
+    const type2 = gameBoard[r2][c2];
+    
+    // --- Power-up Swaps & Combinations ---
+    if (type1 >= TILE_TYPES_COUNT || type2 >= TILE_TYPES_COUNT) {
+        // Power-up + Power-up combinations
+        if (type1 >= TILE_TYPES_COUNT && type2 >= TILE_TYPES_COUNT) {
+            return activatePowerupCombo(r1, c1, r2, c2, type1, type2);
+        }
+        
+        // Color Bomb + Gem Swap (index 7)
+        if (type1 === POWERUP_COLOR_BOMB) {
+            return activateColorBomb(r1, c1, type2);
+        }
+        if (type2 === POWERUP_COLOR_BOMB) {
+            return activateColorBomb(r2, c2, type1);
+        }
+
+        // Line Blast/Bomb + Gem Swap (single activation after swap)
+        if (type1 >= POWERUP_ROW && type1 <= POWERUP_BOMB) {
+            return activateSinglePowerupSwap(r1, c1, r2, c2); 
+        }
+        if (type2 >= POWERUP_ROW && type2 <= POWERUP_BOMB) {
+            return activateSinglePowerupSwap(r2, c2, r1, c1);
+        }
+    }
+    
+    // --- Normal Swap Logic ---
+    swapTiles(r1, c1, r2, c2, false); 
+    
+    if (processSwap(r1, c1, r2, c2)) {
+        const element1 = document.querySelector(`[data-row="${r1}"][data-col="${c1}"]`);
+        const element2 = document.querySelector(`[data-row="${r2}"][data-col="${c2}"]`);
+        
+        if (element1 && element2) {
+            animateSwap(element1, element2, r1, c1, r2, c2);
+        }
+        setTimeout(gameLoop, 150); 
     } else {
-        return false;
+        swapTiles(r1, c1, r2, c2, true); 
+        isProcessing = false;
     }
 }
 
-// --- Particle Animation Function (Includes Reflow Fix) ---
+// --- Particle and Floating Text Effects ---
+
 function createParticleEffect(tileElement, color) {
     const rect = tileElement.getBoundingClientRect();
     const boardRect = boardElement.getBoundingClientRect();
@@ -251,9 +270,7 @@ function createParticleEffect(tileElement, color) {
         particle.style.setProperty('--y', `${distanceY}px`); 
 
         boardElement.appendChild(particle);
-
-        // CRITICAL REFLOW FIX
-        particle.offsetHeight; 
+        particle.offsetHeight; // CRITICAL REFLOW FIX
 
         particle.addEventListener('animationend', () => {
             particle.remove();
@@ -261,18 +278,72 @@ function createParticleEffect(tileElement, color) {
     }
 }
 
-// --- Power-up Effect Functions ---
+function createFloatingText(r, c, text, isCombo) {
+    const tileElement = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+    if (!tileElement) return;
 
-function getTileColor(typeIndex) {
-    const colorMap = {
-        0: '#FF4136', // red
-        1: '#0074D9', // blue
-        2: '#2ECC40', // green
-        3: '#B10DC9'  // purple
-    };
-    return colorMap[typeIndex] || '#ccc';
+    const rect = tileElement.getBoundingClientRect();
+    const boardRect = boardElement.getBoundingClientRect();
+
+    const startX = rect.left + (rect.width / 2) - boardRect.left;
+    const startY = rect.top + (rect.height / 2) - boardRect.top;
+
+    const floater = document.createElement('div');
+    floater.textContent = text;
+    floater.classList.add('floater-score');
+    if (isCombo) {
+        floater.classList.add('combo');
+    } else if (text.startsWith('+')) {
+        floater.classList.add('match');
+    }
+
+    floater.style.left = `${startX}px`;
+    floater.style.top = `${startY}px`;
+
+    boardElement.appendChild(floater);
+
+    floater.addEventListener('animationend', () => {
+        floater.remove();
+    });
 }
 
+
+// --- Power-up Effect Functions ---
+
+// Helper to handle visual clearing (particles, score, clearing logical board)
+async function clearTilesVisuals(tilesToClear, centerR, centerC, totalPoints) {
+    
+    // 1. Particle Effect and Hide
+    tilesToClear.forEach(key => {
+        const [r, c] = key.split('-').map(Number);
+        const tileElement = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+        if (tileElement && gameBoard[r][c] !== -1) {
+            // Use gem color if it's a regular gem, otherwise a default color
+            const tileType = gameBoard[r][c] < TILE_TYPES_COUNT ? gameBoard[r][c] : 0; 
+            createParticleEffect(tileElement, getTileColor(tileType));
+            tileElement.style.opacity = '0';
+        }
+    });
+
+    // 2. Floating Text & Score Update
+    if (comboCount > 0) {
+        createFloatingText(centerR, centerC, `${comboCount + 1}X COMBO!`, true);
+    }
+    createFloatingText(centerR, centerC, `+${totalPoints}`, false);
+    updateScore(totalPoints);
+    comboCount++;
+
+    // 3. Wait for animation
+    await new Promise(resolve => setTimeout(resolve, 400));
+    
+    // 4. Clear Logical Board
+    tilesToClear.forEach(key => {
+        const [r, c] = key.split('-').map(Number);
+        gameBoard[r][c] = -1;
+    });
+}
+
+// Single-click Line Blast (Row/Col)
 async function activateLineBlast(r, c) {
     isProcessing = true;
     const type = gameBoard[r][c];
@@ -287,22 +358,30 @@ async function activateLineBlast(r, c) {
         for (let row = 0; row < BOARD_SIZE; row++) tilesToClear.add(`${row}-${c}`);
     }
     
-    // Visual break effect
-    tilesToClear.forEach(key => {
-        const [tr, tc] = key.split('-').map(Number);
-        const tileElement = document.querySelector(`[data-row="${tr}"][data-col="${tc}"]`);
-        if (tileElement && gameBoard[tr][tc] !== -1) {
-            const tileType = gameBoard[tr][tc] < TILE_TYPES_COUNT ? gameBoard[tr][tc] : 0; // Use a default color for power-ups
-            createParticleEffect(tileElement, getTileColor(tileType));
-            tileElement.style.opacity = '0';
+    await clearTilesVisuals(tilesToClear, r, c, tilesToClear.size * scoreIncrement);
+
+    await applyGravity();
+    await refillBoard();
+    
+    await gameLoop(); 
+    isProcessing = false;
+}
+
+// Single-click Bomb (3x3 area)
+async function activateBomb(r, c) {
+    isProcessing = true;
+    let tilesToClear = new Set();
+    
+    // Clear 3x3 area centered at (r, c)
+    for (let row = r - 1; row <= r + 1; row++) {
+        for (let col = c - 1; col <= c + 1; col++) {
+            if (row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE) {
+                tilesToClear.add(`${row}-${col}`);
+            }
         }
-        gameBoard[tr][tc] = -1; // Clear logically
-    });
-
-    updateScore(tilesToClear.size * scoreIncrement);
-
-    // Wait for break animation
-    await new Promise(resolve => setTimeout(resolve, 400)); 
+    }
+    
+    await clearTilesVisuals(tilesToClear, r, c, tilesToClear.size * scoreIncrement);
     
     await applyGravity();
     await refillBoard();
@@ -311,40 +390,51 @@ async function activateLineBlast(r, c) {
     isProcessing = false;
 }
 
-// Line Blast Swapped with other tile (e.g., Row blast + Gem = Row + Column)
-async function activateLineBlastSwap(r1, c1, r2, c2) {
+// Gem swapped with Line Blast/Bomb (single activation after swap)
+async function activateSinglePowerupSwap(powerupR, powerupC, targetR, targetC) {
+    isProcessing = true;
+    const type = gameBoard[powerupR][powerupC];
+
     // Perform the swap visually first
-    swapTiles(r1, c1, r2, c2, false);
+    swapTiles(powerupR, powerupC, targetR, targetC, false);
+    renderBoard(); 
     
-    const type1 = gameBoard[r1][c1]; // Line blast type
-    let tilesToClear = new Set();
-    
-    // 1. Clear Row/Col based on the Line Blast
-    if (type1 === POWERUP_ROW) {
-        for (let col = 0; col < BOARD_SIZE; col++) tilesToClear.add(`${r1}-${col}`);
-    } else if (type1 === POWERUP_COL) {
-        for (let row = 0; row < BOARD_SIZE; row++) tilesToClear.add(`${row}-${c1}`);
+    if (type === POWERUP_ROW || type === POWERUP_COL) {
+        await activateLineBlast(targetR, targetC);
+    } else if (type === POWERUP_BOMB) {
+        await activateBomb(targetR, targetC);
     }
 
-    // 2. Clear Row/Col based on the direction of swap (r2, c2)
-    // For simplicity, we'll only clear the row/col of the powerup itself after the swap
+    // gameLoop and isProcessing handled inside powerup functions
+}
+
+
+// Gem swapped with Color Bomb
+async function activateColorBomb(bombR, bombC, targetType) {
+    isProcessing = true;
+    let tilesToClear = new Set();
     
-    // Clear the logical board and apply particles
-    tilesToClear.forEach(key => {
-        const [tr, tc] = key.split('-').map(Number);
-        const tileElement = document.querySelector(`[data-row="${tr}"][data-col="${tc}"]`);
-        if (tileElement && gameBoard[tr][tc] !== -1) {
-            const tileType = gameBoard[tr][tc] < TILE_TYPES_COUNT ? gameBoard[tr][tc] : 0;
-            createParticleEffect(tileElement, getTileColor(tileType));
-            tileElement.style.opacity = '0';
+    let actualTargetType = targetType;
+    
+    // If the target is a power-up (e.g., swapped with a line blast), choose a random gem color
+    if (targetType >= TILE_TYPES_COUNT) {
+        actualTargetType = Math.floor(Math.random() * TILE_TYPES_COUNT); 
+    } 
+
+    // Find all tiles matching the target type
+    for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+            if (gameBoard[r][c] === actualTargetType) {
+                tilesToClear.add(`${r}-${c}`);
+            }
         }
-        gameBoard[tr][tc] = -1;
-    });
-
-    updateScore(tilesToClear.size * scoreIncrement);
-
-    await new Promise(resolve => setTimeout(resolve, 400));
+    }
     
+    // The Color Bomb tile itself gets cleared
+    tilesToClear.add(`${bombR}-${bombC}`);
+    
+    await clearTilesVisuals(tilesToClear, bombR, bombC, tilesToClear.size * scoreIncrement);
+
     await applyGravity();
     await refillBoard();
     
@@ -352,52 +442,80 @@ async function activateLineBlastSwap(r1, c1, r2, c2) {
     isProcessing = false;
 }
 
-
-async function activateColorBomb(bombR, bombC, targetType) {
+// Power-up Swapped with Power-up (Combinations)
+async function activatePowerupCombo(r1, c1, r2, c2, type1, type2) {
     isProcessing = true;
     let tilesToClear = new Set();
-    
-    // If the target is a power-up, clear all power-ups of that type instead
-    if (targetType >= TILE_TYPES_COUNT) {
-        // Swap with a power-up clears ALL power-ups of the same type (e.g. all Row Blasts)
-        const specificPowerupType = targetType;
+    let centerR = r1; // Use r1/c1 as the center for text
+
+    // 1. Color Bomb (7) + Color Bomb (7) = Clear All
+    if (type1 === POWERUP_COLOR_BOMB && type2 === POWERUP_COLOR_BOMB) {
         for (let r = 0; r < BOARD_SIZE; r++) {
             for (let c = 0; c < BOARD_SIZE; c++) {
-                if (gameBoard[r][c] === specificPowerupType) {
+                tilesToClear.add(`${r}-${c}`);
+            }
+        }
+    } 
+    // 2. Color Bomb (7) + Line Blast (4/5) or Bomb (6) = Clear all of a random color + create the second powerup type
+    else if (type1 === POWERUP_COLOR_BOMB || type2 === POWERUP_COLOR_BOMB) {
+        const powerupType = type1 === POWERUP_COLOR_BOMB ? type2 : type1; // The other power-up
+        const targetGemType = Math.floor(Math.random() * TILE_TYPES_COUNT); 
+        
+        for (let r = 0; r < BOARD_SIZE; r++) {
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                if (gameBoard[r][c] === targetGemType) {
                     tilesToClear.add(`${r}-${c}`);
+                    // Transform matching tiles into the other power-up type (for chain reaction)
+                    gameBoard[r][c] = powerupType; 
                 }
             }
         }
-    } else {
-        // Find all tiles matching the swapped target type (regular gem)
-        for (let r = 0; r < BOARD_SIZE; r++) {
+        // Run game loop again to activate the created power-ups
+        await new Promise(resolve => setTimeout(resolve, 400));
+        await findAndClearAllMatches();
+    }
+    // 3. Line Blast (4/5) + Line Blast (4/5) = Cross Blast (2 rows and 2 columns)
+    else if ((type1 === POWERUP_ROW || type1 === POWERUP_COL) && (type2 === POWERUP_ROW || type2 === POWERUP_COL)) {
+        for (let col = 0; col < BOARD_SIZE; col++) {
+            tilesToClear.add(`${r1}-${col}`);
+            tilesToClear.add(`${r2}-${col}`);
+        }
+        for (let row = 0; row < BOARD_SIZE; row++) {
+            tilesToClear.add(`${row}-${c1}`);
+            tilesToClear.add(`${row}-${c2}`);
+        }
+    }
+    // 4. Line Blast (4/5) + Bomb (6) = Giant Cross Blast (3 rows and 3 columns)
+    else if ((type1 >= POWERUP_ROW && type1 <= POWERUP_BOMB) && (type2 >= POWERUP_ROW && type2 <= POWERUP_BOMB)) {
+        // Determine the location of the combination
+        for (let r = centerR - 1; r <= centerR + 1; r++) {
             for (let c = 0; c < BOARD_SIZE; c++) {
-                if (gameBoard[r][c] === targetType) {
-                    tilesToClear.add(`${r}-${c}`);
+                if (r >= 0 && r < BOARD_SIZE) tilesToClear.add(`${r}-${c}`);
+            }
+        }
+        for (let c = c1 - 1; c <= c1 + 1; c++) {
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                if (c >= 0 && c < BOARD_SIZE) tilesToClear.add(`${r}-${c}`);
+            }
+        }
+    }
+    // 5. Bomb (6) + Bomb (6) = Super Bomb (5x5 area)
+    else if (type1 === POWERUP_BOMB && type2 === POWERUP_BOMB) {
+        for (let row = r1 - 2; row <= r1 + 2; row++) {
+            for (let col = c1 - 2; col <= c1 + 2; col++) {
+                if (row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE) {
+                    tilesToClear.add(`${row}-${col}`);
                 }
             }
         }
     }
-    
-    // The Color Bomb tile itself gets cleared
-    tilesToClear.add(`${bombR}-${bombC}`);
 
-    // Clear logically and trigger particles
-    tilesToClear.forEach(key => {
-        const [tr, tc] = key.split('-').map(Number);
-        const tileElement = document.querySelector(`[data-row="${tr}"][data-col="${tc}"]`);
-        if (tileElement && gameBoard[tr][tc] !== -1) {
-             const tileType = gameBoard[tr][tc] < TILE_TYPES_COUNT ? gameBoard[tr][tc] : 0;
-            // NOTE: Add animation for "electricity signal" here if desired.
-            createParticleEffect(tileElement, getTileColor(tileType));
-            tileElement.style.opacity = '0';
-        }
-        gameBoard[tr][tc] = -1; 
-    });
-    
-    updateScore(tilesToClear.size * scoreIncrement);
 
-    await new Promise(resolve => setTimeout(resolve, 400)); 
+    // Clear the two power-up tiles themselves
+    tilesToClear.add(`${r1}-${c1}`);
+    tilesToClear.add(`${r2}-${c2}`);
+    
+    await clearTilesVisuals(tilesToClear, r1, c1, tilesToClear.size * scoreIncrement * 2); // Double base score for combos
 
     await applyGravity();
     await refillBoard();
@@ -411,6 +529,8 @@ async function activateColorBomb(bombR, bombC, targetType) {
 
 async function gameLoop() {
     let matchesFound;
+    comboCount = 0; // Reset combo counter when a player makes a move
+    
     do {
         matchesFound = await findAndClearAllMatches();
     } while (matchesFound);
@@ -418,95 +538,94 @@ async function gameLoop() {
     isProcessing = false;
 }
 
-// --- Modified findMatches (Power-up Creation Logic) ---
+// --- findMatches (Updated for L/T-Shape and Powerup Priority) ---
 function findMatches(r, c) {
     const targetType = getTileType(r, c);
     // Only check for matches on regular tiles
     if (targetType === null || targetType === -1 || targetType >= TILE_TYPES_COUNT) return []; 
-    let matches = [];
     
+    let h_matches = [];
+    let v_matches = [];
+    let allMatches = [];
+    let powerup = null;
+    let powerup_r = r;
+    let powerup_c = c;
+
     // 1. Horizontal Check
-    let h_matches = [{r, c}];
+    let h_temp = [{r, c}];
     let h_left = c - 1;
     while (h_left >= 0 && getTileType(r, h_left) === targetType) {
-        h_matches.push({r, c: h_left});
+        h_temp.push({r, c: h_left});
         h_left--;
     }
     let h_right = c + 1;
     while (h_right < BOARD_SIZE && getTileType(r, h_right) === targetType) {
-        h_matches.push({r, c: h_right});
+        h_temp.push({r, c: h_right});
         h_right++;
     }
-
-    if (h_matches.length >= 3) {
-        if (h_matches.length >= 5) {
-            h_matches.forEach(m => matches.push(m)); 
-            matches.powerup = POWERUP_COLOR_BOMB;
-            matches.powerup_r = r; // Center/start of match for powerup placement
-            matches.powerup_c = c;
-        } else if (h_matches.length === 4) {
-            h_matches.forEach(m => matches.push(m));
-            matches.powerup = POWERUP_ROW;
-            matches.powerup_r = r;
-            matches.powerup_c = c;
-        } else {
-            matches = matches.concat(h_matches);
-        }
-    }
+    if (h_temp.length >= 3) h_matches = h_temp;
 
     // 2. Vertical Check
-    let v_matches = [{r, c}];
+    let v_temp = [{r, c}];
     let v_up = r - 1;
     while (v_up >= 0 && getTileType(v_up, c) === targetType) {
-        v_matches.push({r: v_up, c});
+        v_temp.push({r: v_up, c});
         v_up--;
     }
     let v_down = r + 1;
     while (v_down < BOARD_SIZE && getTileType(v_down, c) === targetType) {
-        v_matches.push({r: v_down, c});
+        v_temp.push({r: v_down, c});
         v_down++;
     }
-    if (v_matches.length >= 3) {
-        if (v_matches.length >= 5) {
-            if (!matches.powerup || matches.powerup === POWERUP_ROW) {
-                v_matches.forEach(m => matches.push(m));
-                matches.powerup = POWERUP_COLOR_BOMB;
-                matches.powerup_r = r;
-                matches.powerup_c = c;
-            }
-        } else if (v_matches.length === 4) {
-            if (!matches.powerup || matches.powerup === POWERUP_ROW) { 
-                v_matches.forEach(m => matches.push(m));
-                matches.powerup = POWERUP_COL; // Vertical match creates COL blast
-                matches.powerup_r = r;
-                matches.powerup_c = c;
-            }
-        } else {
-            matches = matches.concat(v_matches);
-        }
+    if (v_temp.length >= 3) v_matches = v_temp;
+
+    // --- Power-up Creation Logic ---
+
+    // L- or T-Shape Check (Horizontal and Vertical overlap at r, c)
+    if (h_matches.length >= 3 && v_matches.length >= 3) {
+        powerup = POWERUP_BOMB; // 5 tiles forming L/T creates a Bomb
+    } 
+    // Match-5 Check (Highest Priority)
+    else if (h_matches.length >= 5 || v_matches.length >= 5) {
+        powerup = POWERUP_COLOR_BOMB; // Match-5 creates Color Bomb
+    } 
+    // Match-4 Check
+    else if (h_matches.length === 4) {
+        powerup = POWERUP_ROW; // Horizontal Match-4 creates Row Blast
+    } 
+    else if (v_matches.length === 4) {
+        powerup = POWERUP_COL; // Vertical Match-4 creates Column Blast
     }
 
-    // Remove duplicates
-    const uniqueMatches = [];
+    // Collect all unique tiles from matches
     const matchMap = new Set();
-    matches.forEach(match => {
-        const key = `${match.r}-${match.c}`;
-        if (!matchMap.has(key)) {
-            matchMap.add(key);
-            uniqueMatches.push(match);
-        }
-    });
+    const collectMatches = (matches) => {
+        matches.forEach(m => {
+            const key = `${m.r}-${m.c}`;
+            if (!matchMap.has(key)) {
+                matchMap.add(key);
+                allMatches.push(m);
+            }
+        });
+    };
+    
+    collectMatches(h_matches);
+    collectMatches(v_matches);
+    
+    if (allMatches.length === 0) return [];
 
-    if (matches.powerup) {
-        uniqueMatches.powerup = matches.powerup;
-        uniqueMatches.powerup_r = matches.powerup_r;
-        uniqueMatches.powerup_c = matches.powerup_c;
+    // Attach power-up data to the match array
+    if (powerup) {
+        allMatches.powerup = powerup;
+        allMatches.powerup_r = powerup_r;
+        allMatches.powerup_c = powerup_c;
     }
 
-    return uniqueMatches;
+    return allMatches;
 }
 
-// --- Modified findAndClearAllMatches (Power-up Creation) ---
+
+// --- findAndClearAllMatches (Updated for Combo Scoring) ---
 async function findAndClearAllMatches() {
     let tilesToClear = new Set();
     let powerupToCreate = null; 
@@ -518,7 +637,7 @@ async function findAndClearAllMatches() {
                 matches.forEach(m => tilesToClear.add(`${m.r}-${m.c}`));
                 
                 if (matches.powerup) {
-                    // Prioritize Color Bomb (highest index)
+                    // Prioritize highest power-up index (Color Bomb > Bomb > Col > Row)
                     if (!powerupToCreate || matches.powerup > powerupToCreate.type) {
                         powerupToCreate = {
                             type: matches.powerup,
@@ -533,43 +652,33 @@ async function findAndClearAllMatches() {
     
     if (tilesToClear.size === 0) return false;
 
-    // Trigger particle effect and hide tile instantly
-    tilesToClear.forEach(key => {
-        const [r, c] = key.split('-').map(Number);
-        const tileElement = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
-        if (tileElement) {
-            const tileType = gameBoard[r][c];
-            // Only create particles for regular tiles being cleared
-            if(tileType !== -1 && tileType < TILE_TYPES_COUNT) {
-                createParticleEffect(tileElement, getTileColor(tileType));
-            }
-            tileElement.style.opacity = '0'; // Hide the original tile instantly
-        }
-    });
-    
-    updateScore(tilesToClear.size * scoreIncrement);
+    // COMBO CALCULATION
+    let bonusPoints = comboCount * COMBO_BONUS * tilesToClear.size;
+    let basePoints = tilesToClear.size * scoreIncrement;
+    let totalPoints = basePoints + bonusPoints;
 
-    // CRITICAL TIMING DELAY: 400ms to allow particles to animate
-    await new Promise(resolve => setTimeout(resolve, 400)); 
+    // Find a tile near the center for floating text
+    const keys = Array.from(tilesToClear);
+    const [centerR, centerC] = keys[Math.floor(keys.length / 2)].split('-').map(Number);
     
-    // Clear the logical board
-    tilesToClear.forEach(key => {
-        const [r, c] = key.split('-').map(Number);
-        gameBoard[r][c] = -1;
-    });
-
-    // CREATE THE POWER-UP TILE at the designated spot
+    // 1. Visual Clear (Particles, Score Update, Floating Text, Hide Tiles)
+    // NOTE: This function handles score update and comboCount increment now
+    await clearTilesVisuals(tilesToClear, centerR, centerC, totalPoints);
+    
+    // 2. CREATE THE POWER-UP TILE at the designated spot
     if (powerupToCreate) {
         gameBoard[powerupToCreate.r][powerupToCreate.c] = powerupToCreate.type;
     }
     
+    // 3. Gravity and Refill
     await applyGravity();
     await refillBoard();
     
     return true; 
 }
 
-// --- Gravity and Refill Logic ---
+
+// --- Gravity and Refill Logic (Unchanged) ---
 
 async function applyGravity() {
     const fallDistances = Array(BOARD_SIZE).fill(0).map(() => Array(BOARD_SIZE).fill(0));
@@ -620,7 +729,6 @@ async function refillBoard() {
             }
         }
         for (let r = 0; r < emptyCount; r++) {
-            // Only refill with regular tiles
             gameBoard[r][c] = Math.floor(Math.random() * TILE_TYPES_COUNT); 
             newTileDistances[r][c] = emptyCount; 
         }

@@ -1,8 +1,7 @@
 /* --- CSS Variables for Sizing (Define here for consistency) --- */
 :root {
-    --tile-size: 50px; /* Increased slightly for better visibility/fit */
-    --board-gap: 4px;  /* Reduced gap slightly */
-    /* Calculation for 8x8 grid: (8 * tile-size) + (7 * gap) + (2 * inner-padding) */
+    --tile-size: 50px; 
+    --board-gap: 4px; 
     --board-content-size: calc(8 * var(--tile-size) + 7 * var(--board-gap) + 16px);
 }
 
@@ -48,7 +47,6 @@ header h1 {
 
 /* --- Game Wrapper / Outer Board Frame --- */
 #game-wrapper {
-    /* Use calculated content size + outer border + padding */
     width: calc(var(--board-content-size) + 20px); 
     max-width: calc(var(--board-content-size) + 20px);
     margin: 20px auto;
@@ -66,10 +64,9 @@ header h1 {
 /* --- Match-3 Board Styling (Inner Grid) --- */
 .match-board {
     display: grid;
-    /* Use fixed sizes for column/row templates */
     grid-template-columns: repeat(8, var(--tile-size));
     grid-template-rows: repeat(8, var(--tile-size)); 
-    gap: var(--board-gap); /* Use variable gap */
+    gap: var(--board-gap); 
     
     background-color: rgba(0, 0, 0, 0.5); 
     padding: 8px;
@@ -79,8 +76,8 @@ header h1 {
 
 /* --- Tile/Gem Slot Styling --- */
 .tile {
-    width: var(--tile-size); /* Use fixed size */
-    height: var(--tile-size); /* Use fixed size */
+    width: var(--tile-size); 
+    height: var(--tile-size); 
     cursor: pointer;
     border-radius: 10px; 
     
@@ -114,30 +111,60 @@ header h1 {
     border: none;
 }
 
-/* --- Particle Effect Styles with Glossy and Falling Animation (Ensure opacity starts at 1) --- */
+/* --- Particle Effect Styles --- */
 .particle {
     position: absolute;
     border-radius: 50%; 
-    /* Initial opacity is handled by the animation now */
     pointer-events: none; 
-    z-index: 100; /* Ensures particles are on top */
+    z-index: 100; 
 
     /* Glossy effect */
     background: radial-gradient(circle at 25% 25%, rgba(255, 255, 255, 0.7) 0%, transparent 50%), var(--particle-color); 
     box-shadow: 0 0 3px rgba(0,0,0,0.5); 
 
-    /* Animation uses custom variables set by JS for scatter distance */
     animation: fallAndFade 0.7s cubic-bezier(0.4, 0.0, 0.6, 1.0) forwards; 
 }
 
 @keyframes fallAndFade {
     0% {
         transform: scale(1) translate(0, 0);
-        opacity: 1; /* CRITICAL: Start visible */
+        opacity: 1; 
     }
     100% {
-        /* Scatter horizontally (--x) and fall significantly (--y), then shrink */
         transform: scale(0.2) translate(var(--x, 0), var(--y, 100px)); 
         opacity: 0;
+    }
+}
+
+/* --- Floating Score Text (NEW) --- */
+.floater-score {
+    position: absolute;
+    font-size: 1.5em;
+    font-weight: 900;
+    color: #fff;
+    text-shadow: 2px 2px 4px #000;
+    pointer-events: none;
+    z-index: 101; 
+    /* Initial position is set by JS */
+    transform: translate(-50%, -50%); 
+    animation: floatUpAndFade 1.2s ease-out forwards;
+    white-space: nowrap;
+}
+
+.floater-score.combo {
+    color: #ff00ff; /* Purple/Magenta for combos */
+    font-size: 2em;
+    text-shadow: 0 0 10px #ff00ff, 0 0 5px #000;
+}
+
+@keyframes floatUpAndFade {
+    0% {
+        transform: translate(-50%, -50%);
+        opacity: 1;
+    }
+    100% {
+        transform: translate(-50%, -150%); 
+        opacity: 0;
+        filter: blur(2px);
     }
 }
